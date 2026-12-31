@@ -1,24 +1,23 @@
 """
-dlt source for detailed violence/gore content notes via the Mistral Conversations API.
+dlt source for detailed violence/gore content notes via the Mistral Chat Completions API.
 
-For each attempted movie in ID-ordered rotating batches, starts a Mistral
-conversation with the server-side ``web_search`` tool enabled and asks for a
-detailed violence and gore content note based on web research, covering what
-violence/gore appears, how graphic and severe it is, and how frequently it
-occurs. The final assistant message is stored together with tool-reference
-citations as provenance. Severity and frequency classification is deliberately
-left to downstream warehouse modeling; the prompt requests detailed
-descriptive text (no rating labels) for the downstream decision model to
-classify from.
+For each attempted movie in ID-ordered rotating batches, sends a chat completion
+request to the Mistral Chat Completions API (``/v1/chat/completions``) and asks
+for a detailed violence and gore content note based on the model's training
+knowledge, covering what violence/gore appears, how graphic and severe it is,
+and how frequently it occurs. The assistant message is stored as the summary.
+Severity and frequency classification is deliberately left to downstream
+warehouse modeling; the prompt requests detailed descriptive text (no rating
+labels) for the downstream decision model to classify from.
 
-``web_search`` is only available on the Conversations/Agents API
-(``/v1/conversations``), not in chat completions. ``scraped_at`` marks the
-snapshot.
+No web search is performed — the model relies on its training data. For films
+the model does not know about, a separate web-search pipeline can be built.
+``scraped_at`` marks the snapshot.
 
 Rotation
 --------
 Each run attempts **at most** ``BATCH_SIZE`` (25) catalogue records — one
-Mistral conversation per attempted record — selecting records after the
+Mistral chat completion per attempted record — selecting records after the
 last attempted id from persistent dlt resource state. The first run starts
 at the lowest id; consecutive runs process subsequent batches and the final
 batch may contain fewer than 25 records. Caught ``requests.RequestException``
@@ -66,9 +65,11 @@ from ingestion.sources.horror_movies.api.omdb.main import (
 
 REQUEST_DELAY = 1.0  # Delay between API requests to avoid rate limiting
 REQUEST_TIMEOUT = 60  # Per-attempt HTTP timeout in seconds
-DEFAULT_MODEL = "mistral-5-nano"
-CONVERSATIONS_PATH = "/conversations"
-BATCH_SIZE = 25  # Maximum catalogue records attempted per run (reduced for rate limits)
+DEFAULT_MODEL = "mistral-5-flash"
+CHAT_COMPLETIONS_PATH = "/chat/completions"
+BATCH_SIZE = (
+    100  # Maximum catalogue records attempted per run (reduced for rate limits)
+)
 ROTATION_STATE_KEY = "rotation"
 
 # Retry configuration for rate-limited (429) and server error (5xx) responses
@@ -82,26 +83,17 @@ logger = logging.getLogger(__name__)
 
 
 class Citation(TypedDict):
-    """One web-search citation extracted from a ``tool_reference`` chunk."""
+    """One citation. Always empty list — no web search is performed."""
 
     title: str | None
     url: str
 
 
-class ContentChunk(TypedDict, total=False):
-    """One typed chunk of a Mistral ``message.output`` content list."""
-
-    type: str
-    text: str
-    title: str
-    url: str
-
-
 class ParsedSummary(TypedDict):
-    """Result of splitting a Mistral message body into text and citations."""
+    """Result of a Mistral chat completion request."""
 
     summary: str
-    citations: list[Citation]
+    citations: list[Citation]  # Always empty — no web search
 
 
 class SummaryResult(TypedDict):
@@ -129,17 +121,17 @@ class RotationState(TypedDict, total=False):
 
 
 INSTRUCTIONS = (
-    "You research movies using web search and answer with detailed, "
-    "factual content notes. When you cannot find pertinent information "
-    "about a movie, say so plainly instead of guessing."
+    "You are a film content analyst. Answer with detailed, factual content "
+    "notes based on your knowledge of the film. When you cannot find "
+    "pertinent information about a movie, say so plainly instead of guessing."
 )
 
 SUMMARY_PROMPT_TEMPLATE = """\
-Web search the movie '{title}' released on {release_date} to summarize its \
-violence and gore content based on information available through reviews, \
-articles and comments of the movie. Match the film title and date in case \
-there is more than one movie with the same title. If you cannot find any \
-pertinent information on the movie then state that you are unable to find it.
+Summarize the violence and gore content of the movie '{title}' released on \
+{release_date} based on your knowledge of the film. Match the film title \
+and date in case there is more than one movie with the same title. If you \
+cannot find any pertinent information on the movie then state that you are \
+unable to find it.
 
 Answer with a detailed violence/gore content note (a few sentences per \
 point) describing factually and in prose: what violence and gore appears \
@@ -164,10 +156,9 @@ def summarize_violence_gore(
     """
     Request a detailed violence/gore content note for one movie from Mistral.
 
-    Starts a fresh conversation with the ``web_search`` tool enabled,
-    passing the model, instructions and tool inline rather than creating
-    a stored agent — the Conversations API accepts them directly, which
-    avoids accumulating server-side agents across runs.
+    Sends a chat completion request to the Mistral Chat Completions API
+    (``/v1/chat/completions``) with a system instruction and user prompt.
+    No web search is performed — the model relies on its training data.
 
     Retries with exponential backoff on rate-limited (429) and server
     error (5xx) responses. Non-retryable errors (4xx other than 429)
@@ -192,10 +183,8 @@ def summarize_violence_gore(
     Returns
     -------
     ParsedSummary
-        Keys ``summary`` (text of the final assistant message) and
-        ``citations`` (list of ``Citation`` dicts, each with a
-        non-empty ``url`` and a ``title`` that may be ``None``, from
-        ``tool_reference`` chunks; empty when nothing was cited).
+        Keys ``summary`` (text of the assistant message) and ``citations``
+        (always an empty list — no web search is performed).
 
     Raises
     ------
@@ -218,12 +207,15 @@ def summarize_violence_gore(
 
     payload = {
         "model": model,
-        "instructions": INSTRUCTIONS,
-        "tools": [{"type": "web_search"}],
-        "store": False,
-        "inputs": SUMMARY_PROMPT_TEMPLATE.format(
-            title=title, release_date=release_date
-        ),
+        "messages": [
+            {"role": "system", "content": INSTRUCTIONS},
+            {
+                "role": "user",
+                "content": SUMMARY_PROMPT_TEMPLATE.format(
+                    title=title, release_date=release_date
+                ),
+            },
+        ],
     }
     logger.debug("Mistral payload for %s: %s", title, payload)
     headers = {
@@ -237,7 +229,7 @@ def summarize_violence_gore(
         attempt_start = time.monotonic()
         try:
             response = requests.post(
-                f"{base_url}{CONVERSATIONS_PATH}",
+                f"{base_url}{CHAT_COMPLETIONS_PATH}",
                 json=payload,
                 headers=headers,
                 timeout=REQUEST_TIMEOUT,
@@ -288,55 +280,37 @@ def summarize_violence_gore(
 
     time.sleep(REQUEST_DELAY)
 
-    outputs = response.json().get("outputs", [])
-    message_outputs = [
-        entry for entry in outputs if entry.get("type") == "message.output"
-    ]
-    if not message_outputs:
-        raise ValueError("Unexpected API response structure: no 'message.output' entry")
+    data = response.json()
+    choices = data.get("choices", [])
+    if not choices:
+        logger.error(
+            "Mistral response for %s has no 'choices'. Full response: %s",
+            title,
+            data,
+        )
+        raise ValueError("Unexpected API response structure: no 'choices' entry")
+    message = choices[0].get("message", {})
+    content = message.get("content")
 
-    return parse_message_content(message_outputs[-1].get("content"))
+    # Content is either a plain string or a list of typed chunks.
+    # ``text`` chunks carry the summary; ``thinking`` chunks (model
+    # reasoning) and everything else are ignored.
+    if isinstance(content, list):
+        text_parts = [
+            chunk.get("text", "") for chunk in content if chunk.get("type") == "text"
+        ]
+        content = "".join(text_parts)
+    elif content is None:
+        content = ""
 
+    logger.info(
+        "Mistral response for %s: content_length=%d, finish_reason=%s",
+        title,
+        len(content),
+        choices[0].get("finish_reason", "unknown"),
+    )
 
-def parse_message_content(content: str | list[ContentChunk]) -> ParsedSummary:
-    """
-    Split a conversation message body into summary text and citations.
-
-    Message content is either a plain string or a list of typed chunks.
-    ``text`` chunks carry the summary; ``tool_reference`` chunks carry
-    web-search provenance (title and URL); everything else (thinking
-    chunks, images, tool files) is ignored. ``tool_reference`` chunks
-    without a URL are skipped: a citation with no URL is useless
-    provenance and would violate the downstream ``not_null`` contract.
-
-    Parameters
-    ----------
-    content : str or list[ContentChunk]
-        The ``content`` field of a ``message.output`` entry.
-
-    Returns
-    -------
-    ParsedSummary
-        Keys ``summary`` (concatenated ``text`` chunks) and ``citations``
-        (list of ``Citation`` dicts, each with a non-empty ``url`` and a
-        ``title`` that may be ``None``).
-    """
-    if isinstance(content, str):
-        return {"summary": content, "citations": []}
-
-    summary_chunks: list[str] = []
-    citations: list[Citation] = []
-    for chunk in content:
-        chunk_type = chunk.get("type")
-
-        if chunk_type == "text":
-            summary_chunks.append(chunk.get("text", ""))
-        elif chunk_type == "tool_reference":
-            url = chunk.get("url")
-            if url:
-                citations.append({"title": chunk.get("title"), "url": url})
-
-    return {"summary": "".join(summary_chunks), "citations": citations}
+    return {"summary": content, "citations": []}
 
 
 def select_rotation_batch(
@@ -406,7 +380,7 @@ def violence_gore_summary_source(
     model: str = DEFAULT_MODEL,
 ) -> dlt.sources.DltSource:
     """
-    Violence/gore summary source: rotating batches of Mistral conversations.
+    Violence/gore summary source: rotating batches of Mistral chat completions.
 
     Reads the movie catalogue from the pipeline destination and requests a
     detailed violence/gore content note for at most ``BATCH_SIZE`` (25) not-yet-
@@ -417,7 +391,8 @@ def violence_gore_summary_source(
     requests until the resource state is reset (no automatic wrap-around).
 
     Writes to table: ``violence_gore_summary`` (append-only) with a
-    ``violence_gore_summary__citations`` child table for provenance.
+    ``violence_gore_summary__citations`` child table (always empty — no
+    web search is performed).
 
     Interactions with dlt resource state and write dispositions:
 
@@ -472,10 +447,10 @@ def violence_gore_summary_source(
         SummaryResult
             One row per successfully summarized movie in the batch
             (at most ``BATCH_SIZE`` = 25): movie identifiers, the model name,
-            summary text, citations and the ``scraped_at`` snapshot
-            timestamp. Yields nothing when the rotation is complete or the
-            catalogue is empty. Annotation is a hint only; dlt does not
-            enforce resource return annotations.
+            summary text, citations (always empty) and the ``scraped_at``
+            snapshot timestamp. Yields nothing when the rotation is complete
+            or the catalogue is empty. Annotation is a hint only; dlt does
+            not enforce resource return annotations.
         """
         rotation: RotationState = dlt.current.resource_state().setdefault(
             ROTATION_STATE_KEY, {}
@@ -551,12 +526,11 @@ def violence_gore_summary_source(
 
             film_elapsed = time.monotonic() - film_start
             logger.info(
-                "[%d/%d] OK %s in %.1fs (%d citations)",
+                "[%d/%d] OK %s in %.1fs",
                 index,
                 len(batch),
                 title,
                 film_elapsed,
-                len(result["citations"]),
             )
 
             yield {

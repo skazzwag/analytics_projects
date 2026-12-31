@@ -28,10 +28,10 @@ Pipelines are purpose-based (ADR 0002), not split by static/temporal cadence:
   Rotten Tomatoes, Metacritic and box-office values stamped with `scraped_at`.
   There is no completion or cursor logic; "latest snapshot per film" is
   derived downstream in dbt.
-- `violence_gore_summary` starts one Mistral Conversations API conversation
-  (`web_search` tool) per attempted catalogue movie and appends a detailed
-  violence/gore content note with `tool_reference` citations stored in the
-  `__citations` child table.
+- `violence_gore_summary` sends one Mistral Chat Completions API request
+  (`/v1/chat/completions`, no web search) per attempted catalogue movie and
+  appends a detailed violence/gore content note based on the model's
+  training knowledge. The `citations` field is always empty.
 
 ### `violence_gore_summary` batch rotation
 
@@ -44,7 +44,8 @@ up to 3 times with exponential backoff (2s initial, doubling each attempt,
 capped at 30s). Non-retryable 4xx errors (400, 401, 403, 404, etc.) raise
 immediately without retry. Per-film timing is logged at INFO level
 (`[N/M] OK <title> in Xs` / `[N/M] FAILED <title> after Xs`), with a
-batch summary at the end.
+batch summary at the end. No web search is performed — the model relies
+on its training data, so responses are fast and cheap.
 
 - Catalogue order is deterministic (`movie_catalogue` read `ORDER BY id`).
 - Rotation progress (`last_attempted_id`, `complete`) is kept in dlt

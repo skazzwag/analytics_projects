@@ -1,7 +1,7 @@
 """Tests for retry behavior in summarize_violence_gore.
 
 Covers exponential backoff retry logic for rate-limited (429) and server
-error (5xx) responses from the Mistral Conversations API. All HTTP calls
+error (5xx) responses from the Mistral Chat Completions API. All HTTP calls
 are mocked; no real API requests are made.
 """
 
@@ -24,14 +24,28 @@ def make_mock_response(
     status_code: int = 200,
     json_data: dict | None = None,
 ) -> mock.Mock:
-    """Build a mock requests.Response with the given status and JSON body."""
+    """Build a mock requests.Response with the given status and JSON body.
+
+    Defaults to the real Mistral API format where content is a list of
+    typed chunks (thinking + text).
+    """
     response = mock.Mock(spec=requests.Response)
     response.status_code = status_code
     response.json.return_value = json_data or {
-        "outputs": [
+        "choices": [
             {
-                "type": "message.output",
-                "content": [{"type": "text", "text": "summary text"}],
+                "index": 0,
+                "finish_reason": "stop",
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "thinking",
+                            "thinking": [{"type": "text", "text": "reasoning..."}],
+                        },
+                        {"type": "text", "text": "summary text"},
+                    ],
+                },
             }
         ]
     }
@@ -62,9 +76,13 @@ def test_successful_request_no_retry() -> None:
         )
 
     assert result["summary"] == "summary text"
+    assert result["citations"] == []
     assert mock_post.call_count == 1
     # Only the inter-request delay, no backoff sleeps
     mock_sleep.assert_called_once_with(vgs_main.REQUEST_DELAY)
+    # Verify it used the chat completions endpoint
+    call_args = mock_post.call_args
+    assert call_args.args[0] == "https://api.mistral.invalid/v1/chat/completions"
 
 
 def test_429_retries_with_exponential_backoff_then_succeeds() -> None:
@@ -318,3 +336,136 @@ def test_missing_api_key_raises_value_error() -> None:
         )
 
     mock_post.assert_not_called()
+
+
+def test_response_without_choices_raises() -> None:
+    """A response with no 'choices' entry raises ValueError."""
+    with (
+        mock.patch.object(
+            vgs_main.requests,
+            "post",
+            return_value=make_mock_response(200, json_data={"outputs": []}),
+        ),
+        mock.patch.object(vgs_main.time, "sleep"),
+        pytest.raises(ValueError, match="choices"),
+    ):
+        summarize_violence_gore(
+            title="Test Movie",
+            release_date="2000-01-01",
+            api_key="test-key",
+            base_url="https://api.mistral.invalid/v1",
+        )
+
+
+def test_payload_structure() -> None:
+    """The payload uses the chat completions format with messages array."""
+    with (
+        mock.patch.object(
+            vgs_main.requests,
+            "post",
+            return_value=make_mock_response(200),
+        ) as mock_post,
+        mock.patch.object(vgs_main.time, "sleep"),
+    ):
+        summarize_violence_gore(
+            title="Test Movie",
+            release_date="2000-01-01",
+            api_key="test-key",
+            base_url="https://api.mistral.invalid/v1",
+        )
+
+    call_args = mock_post.call_args
+    payload = call_args.kwargs["json"]
+    assert "model" in payload
+    assert "messages" in payload
+    assert len(payload["messages"]) == 2
+    assert payload["messages"][0]["role"] == "system"
+    assert payload["messages"][1]["role"] == "user"
+    # No web search tools
+    assert "tools" not in payload
+    assert "instructions" not in payload
+    assert "inputs" not in payload
+
+
+def test_list_content_extracts_text_chunks() -> None:
+    """List content with thinking + text chunks extracts only text."""
+    response_data = {
+        "choices": [
+            {
+                "message": {
+                    "content": [
+                        {"type": "thinking", "thinking": [{"text": "reasoning"}]},
+                        {"type": "text", "text": "First paragraph. "},
+                        {"type": "text", "text": "Second paragraph."},
+                        {"type": "other", "data": "ignored"},
+                    ]
+                }
+            }
+        ]
+    }
+    with (
+        mock.patch.object(
+            vgs_main.requests,
+            "post",
+            return_value=make_mock_response(200, json_data=response_data),
+        ),
+        mock.patch.object(vgs_main.time, "sleep"),
+    ):
+        result = summarize_violence_gore(
+            title="Test Movie",
+            release_date="2000-01-01",
+            api_key="test-key",
+            base_url="https://api.mistral.invalid/v1",
+        )
+
+    assert result["summary"] == "First paragraph. Second paragraph."
+    assert result["citations"] == []
+
+
+def test_string_content_still_works() -> None:
+    """Plain string content (older API format) still works."""
+    response_data = {
+        "choices": [
+            {"message": {"content": "Plain string summary"}}
+        ]
+    }
+    with (
+        mock.patch.object(
+            vgs_main.requests,
+            "post",
+            return_value=make_mock_response(200, json_data=response_data),
+        ),
+        mock.patch.object(vgs_main.time, "sleep"),
+    ):
+        result = summarize_violence_gore(
+            title="Test Movie",
+            release_date="2000-01-01",
+            api_key="test-key",
+            base_url="https://api.mistral.invalid/v1",
+        )
+
+    assert result["summary"] == "Plain string summary"
+
+
+def test_null_content_returns_empty_string() -> None:
+    """Null content returns an empty summary instead of crashing."""
+    response_data = {
+        "choices": [{"message": {"content": None}}]
+    }
+    with (
+        mock.patch.object(
+            vgs_main.requests,
+            "post",
+            return_value=make_mock_response(200, json_data=response_data),
+        ),
+        mock.patch.object(vgs_main.time, "sleep"),
+    ):
+        result = summarize_violence_gore(
+            title="Test Movie",
+            release_date="2000-01-01",
+            api_key="test-key",
+            base_url="https://api.mistral.invalid/v1",
+        )
+
+    assert result["summary"] == ""
+    assert result["citations"] == []
