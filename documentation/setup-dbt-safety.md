@@ -1,7 +1,7 @@
 # Development dbt execution without production credentials
 
 ## Decision and limits
-Allow Build, Engineer, `review-glm` and `review-deepseek` to request the small opt-in dev runner with explicit command approval. Build and Engineer use the implementer actor; those two correctness reviewers use the reviewer actor and separate sessions. `security-reviewer-mistral-large-4` is static-only and cannot request runtime. Keep raw dbt, dbt MCP, altimate-dbt and hidden orchestration execution denied. Agents never enable or modify the policy themselves.
+Allow Build, Engineer, `review-glm` and `review-deepseek` to request the small opt-in dev runner with explicit command approval. Build and Engineer use the implementer actor; those two correctness reviewers use the reviewer actor and separate sessions. `security-reviewer-mistral-large-4` is static-only and cannot request runtime. Keep raw dbt, dbt MCP and hidden orchestration execution denied. Agents never enable or modify the policy themselves.
 
 Removing MOTHERDUCK_PROD_TOKEN is a good first step, not a complete boundary. A target name is configuration, not access control. A fresh token belonging to the same production service account has the same underlying identity. Use a different development account with no production ownership/write/admin capability. Production source access should be through approved read-only shares; writes should be confined to that development account's own database(s).
 
@@ -75,8 +75,7 @@ python tools/dbt/run.py catalog --actor reviewer --session review_initial --sele
 ```
 The actor flag labels evidence/schema and is not authentication. The wrapper does not make an untrusted model harmless. Reviewer retains no source-edit permission, but writes development models/test artifacts through approved execution. Test/build may run hooks, persist failures or execute Python; compile can connect and run introspective queries. No run-operation, arbitrary flags, vars, defer, full-refresh or automatic dependency installation are exposed. Add support only after explicit human review; do not bypass limitations.
 
-## 6. Altimate artifacts and review status
-Use .analysis/dbt/<actor>/<session>/target/manifest.json and catalog.json with tools/altimate/prepare-dbt.mjs --project-root transformation. The existing converter still checks source freshness. Ensure schema/catalog coverage and dev routing match the SQL under analysis.
+## 6. Artifacts and review status
 
 The runner records a digest of relevant transformation source/package files (excluding generated output and Guide prose), result code, destination and artifact paths. It is not complete signed provenance for imported Python outside the project, environment-dependent macros or live data. Include Git revision and any external dependencies in review notes. Evidence folders are private/ignored and may contain compiled SQL or data; do not publish logs wholesale. Only captured output redacts the literal injected token; raw dbt logs are not a general secret-safe export.
 

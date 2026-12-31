@@ -46,8 +46,8 @@ Update YAML tests, downstream column refs, data dictionary if still used, and sn
 
 ## Deterministic evidence and durable context
 
-Select exactly one installed tool-prefixed Altimate skill (`dbt-creating-dbt-models`, `dbt-debugging-dbt-errors`, `dbt-testing-dbt-models`, `dbt-documenting-dbt-models`, `dbt-migrating-sql-to-dbt`, `dbt-refactoring-dbt-models` or `dbt-developing-incremental-models`). All project layer, naming, macro, data test and development-execution standards in this file override generic upstream guidance. Translate its execution steps into the approved dev runner; when unavailable, request user/CI evidence. Do not enable dbt MCP execution as a workaround.
+Select exactly one installed `dbt-*` skill (`dbt-creating-dbt-models`, `dbt-debugging-dbt-errors`, `dbt-testing-dbt-models`, `dbt-documenting-dbt-models`, `dbt-migrating-sql-to-dbt`, `dbt-refactoring-dbt-models` or `dbt-developing-incremental-models`). All project layer, naming, macro, data test and development-execution standards in this file override generic upstream guidance. Translate its execution steps into the approved dev runner; when unavailable, request user/CI evidence. Do not enable dbt MCP execution as a workaround.
 
-Use `altimate-sql-analysis` for compiled SQL checks and column mappings. Source changes invalidate earlier compiled evidence; stale artifacts mean pending verification. The native helper is static analysis, not a dbt test runner.
+Source changes invalidate earlier compiled evidence; stale artifacts mean pending verification.
 
 After model/metric/grain/join/filter/DQ changes, load `motherduck-guides` and update relevant local Guide drafts with evidence and deployment status, or state why there is no durable context change. Commit Guide content for PR review when supported; publication requires verified project CI, and missing implementation means blocked.

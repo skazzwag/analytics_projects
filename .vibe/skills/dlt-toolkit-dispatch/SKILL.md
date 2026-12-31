@@ -18,7 +18,7 @@ Inspect the repository's `.vibe/skills/` and `AGENTS.md` for active skills and t
 | Incremental and state handling | `dlt-add-incremental-loading`, `dlt-debug-pipeline` |
 | Ingestion quality | `dlt-setup-data-quality` and matching ingestion-quality skill |
 | Dagster orchestration | `dagster-repo-structure` |
-| dbt transformation | one installed Altimate `dbt-*` skill + dbt standards |
+| dbt transformation | one installed `dbt-*` skill + dbt standards |
 | Investigation/notebooks | `motherduck-explore-data`, `marimo-build-notebook` |
 
 Explain the proposed path and any missing local dependencies. Prefer the core `uv run dlt` CLI for approved diagnostic work. For Azure production runs, local dlt pipeline directories do not automatically contain the container's trace/state; use read-only Azure Blob metadata, isolated state sync when approved, and Azure CLI logs. Do not treat MotherDuck as the dlt state store.

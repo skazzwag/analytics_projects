@@ -1,6 +1,6 @@
 # Approved development dbt execution
 
-Only Build, Engineer, `review-glm` and `review-deepseek` may request `python tools/dbt/run.py`, each with explicit command approval. Build and Engineer use `--actor implementer`; those two correctness reviewers use `--actor reviewer` and separate sessions. `security-reviewer-mistral-large-4` is static-only and cannot request runtime. No direct dbt, uv dbt, Python API, dbt MCP, altimate-dbt or Dagster bypass. No run-operation/full-refresh/arbitrary passthrough flags.
+Only Build, Engineer, `review-glm` and `review-deepseek` may request `python tools/dbt/run.py`, each with explicit command approval. Build and Engineer use `--actor implementer`; those two correctness reviewers use `--actor reviewer` and separate sessions. `security-reviewer-mistral-large-4` is static-only and cannot request runtime. No direct dbt, uv dbt, Python API, dbt MCP or Dagster bypass. No run-operation/full-refresh/arbitrary passthrough flags.
 
 The runner is disabled until the user configures DBT_AGENT_CONFIG and verifies a separate development identity and production credential removal. Read `documentation/setup-dbt-safety.md`. A boolean acknowledgement is not evidence that server permissions are safe; the user/admin verifies them. Agents never enable or edit the policy themselves.
 

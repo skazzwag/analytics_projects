@@ -53,6 +53,5 @@ documentation/                # ADRs under documentation/adr/
 - analysis/: **fully Git-ignored personal analyst workspace**, with marimo notebooks, exploration plans, limited extracts and context candidates; not inside dbt. This workspace is not repository source or CI input.
 - transformation/guides/: canonical guide.md + guide.metadata.json when present, per supplied README; validate.sh/sync.sh and any CI workflow must be inspected rather than assumed.
 - Skills and rule files live in this repository under `.vibe/` (skills/, rules/), discovered by Vibe at project level; they apply only inside this repository.
-- tools/altimate/: deterministic adapter/artifact/freshness tooling.
 - tools/dbt/: opt-in dev-only runner and tests; not a security sandbox.
-- .analysis/: ignored dbt/Altimate evidence; distinct from the also-ignored personal analyst workspace in analysis/.
+- .analysis/: ignored dbt evidence; distinct from the also-ignored personal analyst workspace in analysis/.
