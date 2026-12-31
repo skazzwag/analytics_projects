@@ -1,7 +1,7 @@
 """Deterministic mocked tests for the violence/gore summary batch rotation.
 
 Covers the approved ``violence_gore_summary`` rotating batch limit: at most
-``BATCH_SIZE`` (100) catalogue records attempted per run, persistent rotation
+``BATCH_SIZE`` catalogue records attempted per run, persistent rotation
 progress, terminal completion without wrap-around, failure accounting and
 reset behavior. Everything is mocked: ``read_movie_catalogue``,
 ``summarize_violence_gore`` and (for cross-run scenarios) the dlt resource
@@ -32,6 +32,9 @@ from ingestion.sources.horror_movies.api.violence_gore_summary.main import (
     SummaryResult,
     violence_gore_summary_source,
 )
+
+# Catalogue size used across tests: large enough to span multiple batches.
+CATALOGUE_SIZE = BATCH_SIZE * 3
 
 
 def make_catalogue(count: int, first_id: int = 1) -> list[MovieCatalogueRecord]:
@@ -125,43 +128,55 @@ def run_rotation(
         return list(source.violence_gore_summary)
 
 
-def test_first_batch_attempts_exactly_100_of_larger_catalogue() -> None:
+def test_first_batch_attempts_exactly_batch_size_of_larger_catalogue() -> None:
     """First run starts at the lowest id and attempts exactly BATCH_SIZE."""
 
     state: RotationState = {}
     summarize = make_summarize()
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
     assert [row["tmdb_id"] for row in rows] == list(range(1, BATCH_SIZE + 1))
     assert summarize.call_count == BATCH_SIZE
-    assert state == {"last_attempted_id": 100, "complete": False}
+    assert state == {"last_attempted_id": BATCH_SIZE, "complete": False}
 
 
 def test_next_batch_continues_after_last_attempted_id() -> None:
-    """Second run attempts the following 100 records."""
+    """Second run attempts the following BATCH_SIZE records."""
 
-    state: RotationState = {"last_attempted_id": 100, "complete": False}
+    state: RotationState = {"last_attempted_id": BATCH_SIZE, "complete": False}
     summarize = make_summarize()
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
-    assert [row["tmdb_id"] for row in rows] == list(range(101, 201))
+    expected_start = BATCH_SIZE + 1
+    expected_end = BATCH_SIZE * 2
+    assert [row["tmdb_id"] for row in rows] == list(
+        range(expected_start, expected_end + 1)
+    )
     assert summarize.call_count == BATCH_SIZE
-    assert state == {"last_attempted_id": 200, "complete": False}
+    assert state == {"last_attempted_id": expected_end, "complete": False}
 
 
 def test_final_partial_batch_marks_rotation_complete() -> None:
     """The last batch may be smaller than BATCH_SIZE and completes rotation."""
 
-    state: RotationState = {"last_attempted_id": 200, "complete": False}
+    # Start near the end so fewer than BATCH_SIZE records remain.
+    remaining = 10
+    state: RotationState = {
+        "last_attempted_id": CATALOGUE_SIZE - remaining,
+        "complete": False,
+    }
     summarize = make_summarize()
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
-    assert [row["tmdb_id"] for row in rows] == list(range(201, 251))
-    assert summarize.call_count == 50
-    assert state == {"last_attempted_id": 250, "complete": True}
+    expected_start = CATALOGUE_SIZE - remaining + 1
+    assert [row["tmdb_id"] for row in rows] == list(
+        range(expected_start, CATALOGUE_SIZE + 1)
+    )
+    assert summarize.call_count == remaining
+    assert state == {"last_attempted_id": CATALOGUE_SIZE, "complete": True}
 
 
 def test_batch_ending_on_highest_id_completes_immediately() -> None:
@@ -179,14 +194,14 @@ def test_batch_ending_on_highest_id_completes_immediately() -> None:
 def test_completed_rotation_yields_nothing_and_requests_nothing() -> None:
     """After completion, runs yield zero rows and make zero Mistral requests."""
 
-    state: RotationState = {"last_attempted_id": 250, "complete": True}
+    state: RotationState = {"last_attempted_id": CATALOGUE_SIZE, "complete": True}
     summarize = make_summarize()
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
     assert rows == []
     assert summarize.call_count == 0
-    assert state == {"last_attempted_id": 250, "complete": True}
+    assert state == {"last_attempted_id": CATALOGUE_SIZE, "complete": True}
 
 
 def test_caught_request_failures_still_count_as_attempts() -> None:
@@ -195,13 +210,13 @@ def test_caught_request_failures_still_count_as_attempts() -> None:
     state: RotationState = {}
     summarize = make_summarize(fail_request_titles=frozenset({"Movie 3", "Movie 7"}))
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
     # Failed movies yield no rows but the batch still advances.
     yielded_ids = {row["tmdb_id"] for row in rows}
-    assert yielded_ids == set(range(1, 101)) - {3, 7}
+    assert yielded_ids == set(range(1, BATCH_SIZE + 1)) - {3, 7}
     assert summarize.call_count == BATCH_SIZE
-    assert state == {"last_attempted_id": 100, "complete": False}
+    assert state == {"last_attempted_id": BATCH_SIZE, "complete": False}
 
 
 def test_caught_failures_on_whole_batch_still_advance() -> None:
@@ -209,14 +224,14 @@ def test_caught_failures_on_whole_batch_still_advance() -> None:
 
     state: RotationState = {}
     summarize = make_summarize(
-        fail_request_titles=frozenset(f"Movie {i}" for i in range(1, 251))
+        fail_request_titles=frozenset(f"Movie {i}" for i in range(1, CATALOGUE_SIZE + 1))
     )
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
     assert rows == []
     assert summarize.call_count == BATCH_SIZE
-    assert state == {"last_attempted_id": 100, "complete": False}
+    assert state == {"last_attempted_id": BATCH_SIZE, "complete": False}
 
 
 def test_unexpected_exception_propagates_without_advancing() -> None:
@@ -232,7 +247,7 @@ def test_unexpected_exception_propagates_without_advancing() -> None:
     summarize = make_summarize(raise_error_titles=frozenset({"Movie 5"}))
 
     with pytest.raises(ResourceExtractionError) as exc_info:
-        run_rotation(state, make_catalogue(250), summarize)
+        run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
     assert isinstance(exc_info.value.__cause__, ValueError)
     assert "Unexpected API response structure" in str(exc_info.value.__cause__)
@@ -255,30 +270,30 @@ def test_empty_catalogue_yields_nothing_and_stays_incomplete() -> None:
 def test_exhausted_cursor_marks_complete_without_requests() -> None:
     """A cursor beyond the catalogue (e.g. after shrink) completes quietly."""
 
-    state: RotationState = {"last_attempted_id": 300, "complete": False}
+    state: RotationState = {"last_attempted_id": CATALOGUE_SIZE + 50, "complete": False}
     summarize = make_summarize()
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
     assert rows == []
     assert summarize.call_count == 0
-    assert state == {"last_attempted_id": 300, "complete": True}
+    assert state == {"last_attempted_id": CATALOGUE_SIZE + 50, "complete": True}
 
 
 def test_reset_rotation_restarts_from_lowest_id() -> None:
     """Clearing the rotation slot (operator reset) restarts at the lowest id."""
 
-    state: RotationState = {"last_attempted_id": 250, "complete": True}
+    state: RotationState = {"last_attempted_id": CATALOGUE_SIZE, "complete": True}
     summarize = make_summarize()
 
     # Simulates the documented operator reset: wipe the resource state
     # (dlt pipeline ... drop violence_gore_summary --state-only).
     state.clear()
 
-    rows = run_rotation(state, make_catalogue(250), summarize)
+    rows = run_rotation(state, make_catalogue(CATALOGUE_SIZE), summarize)
 
     assert [row["tmdb_id"] for row in rows] == list(range(1, BATCH_SIZE + 1))
-    assert state == {"last_attempted_id": 100, "complete": False}
+    assert state == {"last_attempted_id": BATCH_SIZE, "complete": False}
 
 
 def test_resource_uses_real_dlt_resource_state() -> None:

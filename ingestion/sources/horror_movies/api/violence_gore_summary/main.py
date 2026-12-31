@@ -17,11 +17,11 @@ snapshot.
 
 Rotation
 --------
-Each run attempts **at most** ``BATCH_SIZE`` (100) catalogue records — one
+Each run attempts **at most** ``BATCH_SIZE`` (25) catalogue records — one
 Mistral conversation per attempted record — selecting records after the
 last attempted id from persistent dlt resource state. The first run starts
 at the lowest id; consecutive runs process subsequent batches and the final
-batch may contain fewer than 100 records. Caught ``requests.RequestException``
+batch may contain fewer than 25 records. Caught ``requests.RequestException``
 failures are logged and still count as attempts, so persistent API failures
 cannot stall the rotation; unexpected exceptions during resource iteration
 propagate before ``advance_rotation`` is called. Once every catalogue record has been
@@ -29,6 +29,14 @@ attempted the rotation is complete: later runs yield no rows and make no
 Mistral requests until the rotation state is explicitly reset (there is no
 automatic wrap-around). See ``ingestion/README.md`` for the operator reset
 procedure and the catalogue-change and replace-disposition interactions.
+
+Rate limiting
+-------------
+Requests are spaced ``REQUEST_DELAY`` (2.0s) apart. Rate-limited (429) and
+server error (5xx) responses are retried up to ``MAX_RETRIES`` (5) times
+with exponential backoff starting at ``INITIAL_BACKOFF`` (5s), doubling each
+attempt, capped at ``MAX_BACKOFF`` (120s). Non-retryable 4xx errors raise
+immediately.
 
 Secrets
 -------
@@ -54,11 +62,18 @@ from ingestion.sources.horror_movies.api.omdb.main import (
     read_movie_catalogue,
 )
 
-REQUEST_DELAY = 0.5  # Delay between API requests to avoid rate limiting
+REQUEST_DELAY = 2.0  # Delay between API requests to avoid rate limiting
 DEFAULT_MODEL = "mistral-5-flash"
 CONVERSATIONS_PATH = "/conversations"
-BATCH_SIZE = 100  # Maximum catalogue records attempted per run
+BATCH_SIZE = 25  # Maximum catalogue records attempted per run (reduced for rate limits)
 ROTATION_STATE_KEY = "rotation"
+
+# Retry configuration for rate-limited (429) and server error (5xx) responses
+MAX_RETRIES = 5  # Maximum retry attempts per request
+INITIAL_BACKOFF = 5.0  # Initial backoff in seconds before first retry
+MAX_BACKOFF = 120.0  # Maximum backoff cap in seconds
+BACKOFF_MULTIPLIER = 2.0  # Exponential backoff multiplier
+RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +156,7 @@ def summarize_violence_gore(
     api_key: str,
     base_url: str,
     model: str = DEFAULT_MODEL,
+    max_retries: int = MAX_RETRIES,
 ) -> ParsedSummary:
     """
     Request a detailed violence/gore content note for one movie from Mistral.
@@ -149,6 +165,10 @@ def summarize_violence_gore(
     passing the model, instructions and tool inline rather than creating
     a stored agent — the Conversations API accepts them directly, which
     avoids accumulating server-side agents across runs.
+
+    Retries with exponential backoff on rate-limited (429) and server
+    error (5xx) responses. Non-retryable errors (4xx other than 429)
+    raise immediately.
 
     Parameters
     ----------
@@ -162,6 +182,9 @@ def summarize_violence_gore(
         Mistral API base URL (e.g. ``https://api.mistral.ai/v1``).
     model : str, optional
         Mistral model name. Default is ``mistral-5-flash``.
+    max_retries : int, optional
+        Maximum retry attempts for retryable errors. Default is
+        ``MAX_RETRIES`` (5).
 
     Returns
     -------
@@ -177,7 +200,8 @@ def summarize_violence_gore(
         If the API key is missing or the response has no assistant
         message.
     requests.HTTPError
-        If the API returns a non-2xx status code.
+        If the API returns a non-retryable error status code, or if
+        all retry attempts are exhausted for a retryable error.
     """
     if not api_key:
         raise ValueError("SOURCES__MISTRAL__API_KEY environment variable is not set")
@@ -196,13 +220,41 @@ def summarize_violence_gore(
         "Content-Type": "application/json",
         "Accept": "application/json",
     }
-    response = requests.post(
-        f"{base_url}{CONVERSATIONS_PATH}",
-        json=payload,
-        headers=headers,
-        timeout=120,
-    )
-    response.raise_for_status()
+
+    last_error: requests.HTTPError | None = None
+    for attempt in range(max_retries + 1):
+        try:
+            response = requests.post(
+                f"{base_url}{CONVERSATIONS_PATH}",
+                json=payload,
+                headers=headers,
+                timeout=120,
+            )
+            response.raise_for_status()
+            break
+        except requests.HTTPError as error:
+            status_code = error.response.status_code if error.response is not None else None
+            if status_code not in RETRYABLE_STATUS_CODES or attempt == max_retries:
+                raise
+            last_error = error
+            backoff = min(
+                INITIAL_BACKOFF * (BACKOFF_MULTIPLIER**attempt), MAX_BACKOFF
+            )
+            logger.warning(
+                "Mistral request for %s failed with status %s (attempt %d/%d). "
+                "Retrying in %.1f seconds...",
+                title,
+                status_code,
+                attempt + 1,
+                max_retries + 1,
+                backoff,
+            )
+            time.sleep(backoff)
+    else:
+        # Should not reach here due to break/raise above, but satisfy linters
+        if last_error is not None:
+            raise last_error
+
     time.sleep(REQUEST_DELAY)
 
     outputs = response.json().get("outputs", [])
@@ -326,7 +378,7 @@ def violence_gore_summary_source(
     Violence/gore summary source: rotating batches of Mistral conversations.
 
     Reads the movie catalogue from the pipeline destination and requests a
-    detailed violence/gore content note for at most ``BATCH_SIZE`` (100) not-yet-
+    detailed violence/gore content note for at most ``BATCH_SIZE`` (25) not-yet-
     attempted records per run, using persistent dlt resource state
     (``rotation`` slot: ``last_attempted_id`` and ``complete``). The first
     run starts at the lowest catalogue id; once every record has been
@@ -378,7 +430,7 @@ def violence_gore_summary_source(
         ------
         SummaryResult
             One row per successfully summarized movie in the batch
-            (at most ``BATCH_SIZE``): movie identifiers, the model name,
+            (at most ``BATCH_SIZE`` = 25): movie identifiers, the model name,
             summary text, citations and the ``scraped_at`` snapshot
             timestamp. Yields nothing when the rotation is complete or the
             catalogue is empty. Annotation is a hint only; dlt does not
