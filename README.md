@@ -56,7 +56,7 @@ DESTINATION__MOTHERDUCK__CREDENTIALS="md:///horror_movies?motherduck_token=..."
 MOTHERDUCK_PROD_TOKEN=...
 ```
 
-For the MotherDuck remote MCP with Opencode run `opencode mcp auth motherduck` to authenticate.
+The MotherDuck remote MCP is not configured in Vibe; warehouse access follows the approved workflow in AGENTS.md.
 
 Get a free TMDB API key at [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api).  
 Get a free OMDb API key at [omdbapi.com/apikey](https://www.omdbapi.com/apikey.aspx).  

@@ -12,4 +12,4 @@
    run `tmdb_catalogue_ingestion_job` first on a fresh warehouse.
 6. Build the dbt models: `uv run dbt build --project-dir transformation --profiles-dir transformation`.
 7. Add sources and models using the layer conventions in the root README
-   and the repo AGENTS.md / `.opencode/rules/`.
+   and the repo AGENTS.md / `.vibe/rules/`.
