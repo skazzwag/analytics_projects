@@ -32,11 +32,13 @@ procedure and the catalogue-change and replace-disposition interactions.
 
 Rate limiting
 -------------
-Requests are spaced ``REQUEST_DELAY`` (2.0s) apart. Rate-limited (429) and
-server error (5xx) responses are retried up to ``MAX_RETRIES`` (5) times
-with exponential backoff starting at ``INITIAL_BACKOFF`` (5s), doubling each
-attempt, capped at ``MAX_BACKOFF`` (120s). Non-retryable 4xx errors raise
-immediately.
+Requests are spaced ``REQUEST_DELAY`` (1.0s) apart with a per-attempt
+timeout of ``REQUEST_TIMEOUT`` (60s). Rate-limited (429) and server error
+(5xx) responses are retried up to ``MAX_RETRIES`` (3) times with exponential
+backoff starting at ``INITIAL_BACKOFF`` (2s), doubling each attempt, capped
+at ``MAX_BACKOFF`` (30s). Non-retryable 4xx errors raise immediately.
+Per-attempt timing is logged at INFO level; retry warnings include elapsed
+time and backoff duration.
 
 Secrets
 -------
@@ -62,16 +64,17 @@ from ingestion.sources.horror_movies.api.omdb.main import (
     read_movie_catalogue,
 )
 
-REQUEST_DELAY = 2.0  # Delay between API requests to avoid rate limiting
-DEFAULT_MODEL = "mistral-5-flash"
+REQUEST_DELAY = 1.0  # Delay between API requests to avoid rate limiting
+REQUEST_TIMEOUT = 60  # Per-attempt HTTP timeout in seconds
+DEFAULT_MODEL = "mistral-5-nano"
 CONVERSATIONS_PATH = "/conversations"
 BATCH_SIZE = 25  # Maximum catalogue records attempted per run (reduced for rate limits)
 ROTATION_STATE_KEY = "rotation"
 
 # Retry configuration for rate-limited (429) and server error (5xx) responses
-MAX_RETRIES = 5  # Maximum retry attempts per request
-INITIAL_BACKOFF = 5.0  # Initial backoff in seconds before first retry
-MAX_BACKOFF = 120.0  # Maximum backoff cap in seconds
+MAX_RETRIES = 3  # Maximum retry attempts per request
+INITIAL_BACKOFF = 2.0  # Initial backoff in seconds before first retry
+MAX_BACKOFF = 30.0  # Maximum backoff cap in seconds
 BACKOFF_MULTIPLIER = 2.0  # Exponential backoff multiplier
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
@@ -184,7 +187,7 @@ def summarize_violence_gore(
         Mistral model name. Default is ``mistral-5-flash``.
     max_retries : int, optional
         Maximum retry attempts for retryable errors. Default is
-        ``MAX_RETRIES`` (5).
+        ``MAX_RETRIES`` (3).
 
     Returns
     -------
@@ -206,6 +209,13 @@ def summarize_violence_gore(
     if not api_key:
         raise ValueError("SOURCES__MISTRAL__API_KEY environment variable is not set")
 
+    logger.info(
+        "Mistral request config: model=%s, base_url=%s, max_retries=%d",
+        model,
+        base_url,
+        max_retries,
+    )
+
     payload = {
         "model": model,
         "instructions": INSTRUCTIONS,
@@ -215,6 +225,7 @@ def summarize_violence_gore(
             title=title, release_date=release_date
         ),
     }
+    logger.debug("Mistral payload for %s: %s", title, payload)
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
@@ -223,30 +234,50 @@ def summarize_violence_gore(
 
     last_error: requests.HTTPError | None = None
     for attempt in range(max_retries + 1):
+        attempt_start = time.monotonic()
         try:
             response = requests.post(
                 f"{base_url}{CONVERSATIONS_PATH}",
                 json=payload,
                 headers=headers,
-                timeout=120,
+                timeout=REQUEST_TIMEOUT,
             )
             response.raise_for_status()
+            attempt_elapsed = time.monotonic() - attempt_start
+            logger.info(
+                "Mistral request for %s succeeded on attempt %d/%d in %.1fs",
+                title,
+                attempt + 1,
+                max_retries + 1,
+                attempt_elapsed,
+            )
             break
         except requests.HTTPError as error:
-            status_code = error.response.status_code if error.response is not None else None
+            attempt_elapsed = time.monotonic() - attempt_start
+            status_code = (
+                error.response.status_code if error.response is not None else None
+            )
             if status_code not in RETRYABLE_STATUS_CODES or attempt == max_retries:
+                logger.error(
+                    "Mistral request for %s failed with status %s on attempt %d/%d "
+                    "after %.1fs — not retrying",
+                    title,
+                    status_code,
+                    attempt + 1,
+                    max_retries + 1,
+                    attempt_elapsed,
+                )
                 raise
             last_error = error
-            backoff = min(
-                INITIAL_BACKOFF * (BACKOFF_MULTIPLIER**attempt), MAX_BACKOFF
-            )
+            backoff = min(INITIAL_BACKOFF * (BACKOFF_MULTIPLIER**attempt), MAX_BACKOFF)
             logger.warning(
-                "Mistral request for %s failed with status %s (attempt %d/%d). "
-                "Retrying in %.1f seconds...",
+                "Mistral request for %s failed with status %s on attempt %d/%d "
+                "after %.1fs. Retrying in %.1f seconds...",
                 title,
                 status_code,
                 attempt + 1,
                 max_retries + 1,
+                attempt_elapsed,
                 backoff,
             )
             time.sleep(backoff)
@@ -420,6 +451,16 @@ def violence_gore_summary_source(
         The ``violence_gore_summary`` source with its resource of the
         same name.
     """
+    logger.info(
+        "violence_gore_summary source initialized: model=%s, base_url=%s, "
+        "batch_size=%d, request_delay=%.1fs, timeout=%ds, max_retries=%d",
+        model,
+        base_url,
+        BATCH_SIZE,
+        REQUEST_DELAY,
+        REQUEST_TIMEOUT,
+        MAX_RETRIES,
+    )
 
     @dlt.resource(name="violence_gore_summary", write_disposition="append")
     def violence_gore_summary() -> Iterator[SummaryResult]:
@@ -466,10 +507,25 @@ def violence_gore_summary_source(
             return
 
         scraped_at = datetime.now(timezone.utc)
+        batch_start = time.monotonic()
+        logger.info(
+            "Starting violence_gore_summary batch of %d films (ids %d–%d)",
+            len(batch),
+            batch[0]["id"],
+            batch[-1]["id"],
+        )
 
-        for movie in batch:
+        for index, movie in enumerate(batch, start=1):
             title = movie.get("title") or movie.get("original_title", "")
             release_date = movie.get("release_date", "")
+            film_start = time.monotonic()
+            logger.info(
+                "[%d/%d] Processing %s (id=%d)",
+                index,
+                len(batch),
+                title,
+                movie.get("id"),
+            )
             try:
                 result = summarize_violence_gore(
                     title=title,
@@ -482,8 +538,26 @@ def violence_gore_summary_source(
                 # Logged but still counted as an attempt by
                 # advance_rotation below, so persistent failures cannot
                 # stall the rotation.
-                logger.error("Mistral request failed for %s: %s", title, error)
+                film_elapsed = time.monotonic() - film_start
+                logger.error(
+                    "[%d/%d] FAILED %s after %.1fs: %s",
+                    index,
+                    len(batch),
+                    title,
+                    film_elapsed,
+                    error,
+                )
                 continue
+
+            film_elapsed = time.monotonic() - film_start
+            logger.info(
+                "[%d/%d] OK %s in %.1fs (%d citations)",
+                index,
+                len(batch),
+                title,
+                film_elapsed,
+                len(result["citations"]),
+            )
 
             yield {
                 "title": title,
@@ -494,6 +568,14 @@ def violence_gore_summary_source(
                 "citations": result["citations"],
                 "scraped_at": scraped_at,
             }
+
+        batch_elapsed = time.monotonic() - batch_start
+        logger.info(
+            "Finished violence_gore_summary batch of %d films in %.1fs (%.1fs avg/film)",
+            len(batch),
+            batch_elapsed,
+            batch_elapsed / len(batch),
+        )
 
         # Reached only when the whole batch was attempted without an
         # unexpected exception. Post-extract recovery is dlt runtime behavior

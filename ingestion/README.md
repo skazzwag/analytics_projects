@@ -38,10 +38,13 @@ Pipelines are purpose-based (ADR 0002), not split by static/temporal cadence:
 Cost control: each run attempts **at most 25** catalogue records (one
 billed Mistral request per attempt), not the full catalogue.
 
-Rate limiting: requests are spaced 2.0s apart. Rate-limited (429) and
-server error (5xx) responses are retried up to 5 times with exponential
-backoff (5s initial, doubling each attempt, capped at 120s). Non-retryable
-4xx errors (400, 401, 403, 404, etc.) raise immediately without retry.
+Rate limiting: requests are spaced 1.0s apart with a 60s per-attempt
+timeout. Rate-limited (429) and server error (5xx) responses are retried
+up to 3 times with exponential backoff (2s initial, doubling each attempt,
+capped at 30s). Non-retryable 4xx errors (400, 401, 403, 404, etc.) raise
+immediately without retry. Per-film timing is logged at INFO level
+(`[N/M] OK <title> in Xs` / `[N/M] FAILED <title> after Xs`), with a
+batch summary at the end.
 
 - Catalogue order is deterministic (`movie_catalogue` read `ORDER BY id`).
 - Rotation progress (`last_attempted_id`, `complete`) is kept in dlt
