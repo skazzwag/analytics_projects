@@ -9,8 +9,8 @@ from ingestion.sources.horror_movies.api.omdb.main import box_office_source
 # Per-app destinations: the horror_movies app ingests into its own MotherDuck
 # database in cloud runs and the default local DuckDB file otherwise. The
 # boolean key selects on the shared PIPELINE_DESTINATION switch. Unset or
-# empty credentials fall back to dlt's config resolution (the legacy global
-# DESTINATION__MOTHERDUCK__CREDENTIALS keeps working during migration).
+# empty credentials fall back to dlt's standard config resolution
+# (e.g. .dlt/secrets.toml).
 _DESTINATIONS = {
     True: dlt.destinations.motherduck(
         credentials=os.getenv("HORROR_MOVIES__MOTHERDUCK__CREDENTIALS") or None

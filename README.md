@@ -271,9 +271,6 @@ PIPELINE_DESTINATION=motherduck
 HORROR_MOVIES__MOTHERDUCK__CREDENTIALS=md:///horror_movies?motherduck_token=YOUR_TOKEN
 ```
 
-The legacy global `DESTINATION__MOTHERDUCK__CREDENTIALS` still works as a
-fallback when the per-app variable is unset.
-
 ---
 
 ## Requirements
