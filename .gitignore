@@ -247,4 +247,4 @@ notes/
 /analysis/
 /.analysis/
 /agent-dbt.local.json
-/.opencode/tools/altimate/node_modules/
+/tools/altimate/node_modules/
