@@ -1,12 +1,15 @@
 """
-dlt source for concise violence/gore summaries via the Mistral Conversations API.
+dlt source for detailed violence/gore content notes via the Mistral Conversations API.
 
 For each attempted movie in ID-ordered rotating batches, starts a Mistral
 conversation with the server-side ``web_search`` tool enabled and asks for a
-concise violence and gore summary based on web research. The final assistant
-message is stored together with tool-reference citations as provenance. Severity and
-frequency classification is deliberately left to downstream warehouse
-modeling; the prompt requests only descriptive summary text.
+detailed violence and gore content note based on web research, covering what
+violence/gore appears, how graphic and severe it is, and how frequently it
+occurs. The final assistant message is stored together with tool-reference
+citations as provenance. Severity and frequency classification is deliberately
+left to downstream warehouse modeling; the prompt requests detailed
+descriptive text (no rating labels) for the downstream decision model to
+classify from.
 
 ``web_search`` is only available on the Conversations/Agents API
 (``/v1/conversations``), not in chat completions. ``scraped_at`` marks the
@@ -52,7 +55,7 @@ from ingestion.sources.horror_movies.api.omdb.main import (
 )
 
 REQUEST_DELAY = 0.5  # Delay between API requests to avoid rate limiting
-DEFAULT_MODEL = "mistral-medium-latest"
+DEFAULT_MODEL = "mistral-5-flash"
 CONVERSATIONS_PATH = "/conversations"
 BATCH_SIZE = 100  # Maximum catalogue records attempted per run
 ROTATION_STATE_KEY = "rotation"
@@ -108,7 +111,7 @@ class RotationState(TypedDict, total=False):
 
 
 INSTRUCTIONS = (
-    "You research movies using web search and answer with concise, "
+    "You research movies using web search and answer with detailed, "
     "factual content notes. When you cannot find pertinent information "
     "about a movie, say so plainly instead of guessing."
 )
@@ -120,9 +123,15 @@ articles and comments of the movie. Match the film title and date in case \
 there is more than one movie with the same title. If you cannot find any \
 pertinent information on the movie then state that you are unable to find it.
 
-Answer with a concise violence/gore summary (a few sentences) describing \
-what violence and gore appears in the movie and how prominent it is. Do not \
-assign rating labels or scores; describe the content factually in prose.
+Answer with a detailed violence/gore content note (a few sentences per \
+point) describing factually and in prose: what violence and gore appears \
+in the movie (the specific types of violent or gory scenes); how graphic \
+and severe it is (amount of blood and injury detail, psychological \
+intensity, how disturbing the content is); and how frequently it occurs \
+(isolated scenes versus recurring throughout the film, and whether the \
+violence is central to the plot or incidental). Do not assign rating \
+labels or scores; describe the content factually in prose so downstream \
+classification can assess severity and frequency from the description.
 """
 
 
@@ -134,7 +143,7 @@ def summarize_violence_gore(
     model: str = DEFAULT_MODEL,
 ) -> ParsedSummary:
     """
-    Request a concise violence/gore summary for one movie from Mistral.
+    Request a detailed violence/gore content note for one movie from Mistral.
 
     Starts a fresh conversation with the ``web_search`` tool enabled,
     passing the model, instructions and tool inline rather than creating
@@ -152,7 +161,7 @@ def summarize_violence_gore(
     base_url : str
         Mistral API base URL (e.g. ``https://api.mistral.ai/v1``).
     model : str, optional
-        Mistral model name. Default is ``mistral-medium-latest``.
+        Mistral model name. Default is ``mistral-5-flash``.
 
     Returns
     -------
@@ -317,7 +326,7 @@ def violence_gore_summary_source(
     Violence/gore summary source: rotating batches of Mistral conversations.
 
     Reads the movie catalogue from the pipeline destination and requests a
-    concise violence/gore summary for at most ``BATCH_SIZE`` (100) not-yet-
+    detailed violence/gore content note for at most ``BATCH_SIZE`` (100) not-yet-
     attempted records per run, using persistent dlt resource state
     (``rotation`` slot: ``last_attempted_id`` and ``complete``). The first
     run starts at the lowest catalogue id; once every record has been
@@ -349,7 +358,7 @@ def violence_gore_summary_source(
     base_url : str
         Mistral API base URL. Resolved from ``.dlt/config.toml``.
     model : str, optional
-        Mistral model name. Default is ``mistral-medium-latest``;
+        Mistral model name. Default is ``mistral-5-flash``;
         overridable via a ``model`` entry in the ``[sources.mistral]``
         config section.
 

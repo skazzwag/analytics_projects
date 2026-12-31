@@ -29,8 +29,8 @@ Pipelines are purpose-based (ADR 0002), not split by static/temporal cadence:
   There is no completion or cursor logic; "latest snapshot per film" is
   derived downstream in dbt.
 - `violence_gore_summary` starts one Mistral Conversations API conversation
-  (`web_search` tool) per attempted catalogue movie and appends a concise
-  violence/gore summary with `tool_reference` citations stored in the
+  (`web_search` tool) per attempted catalogue movie and appends a detailed
+  violence/gore content note with `tool_reference` citations stored in the
   `__citations` child table.
 
 ### `violence_gore_summary` batch rotation

@@ -215,7 +215,7 @@ API: `https://api.mistral.ai/v1` · Conversations API with the `web_search` tool
 
 #### `dlt_raw.violence_gore_summary`
 
-One row per successfully summarised movie in each rotating batch (at most 100 attempted records per run). Concise violence/gore summary generated via web search; completed rotation appends nothing until reset.
+One row per successfully summarised movie in each rotating batch (at most 100 attempted records per run). Detailed violence/gore content note generated via web search (what appears, how graphic/severe, how frequently); completed rotation appends nothing until reset.
 
 | Column | Type | Description |
 |---|---|---|
@@ -223,7 +223,7 @@ One row per successfully summarised movie in each rotating batch (at most 100 at
 | `release_date` | string | Theatrical release date |
 | `tmdb_id` | integer | TMDB movie ID (foreign key to `movie_catalogue`) |
 | `model` | string | Mistral model used |
-| `summary` | string | Concise violence/gore summary ending in severity and frequency labels |
+| `summary` | string | Detailed, label-free violence/gore content note (prose); severity/frequency labels are assigned downstream in dbt, not parsed from this text |
 | `citations` | list | Web-search citations (also exploded into the child table) |
 | `scraped_at` | timestamp | UTC timestamp of the pipeline run |
 
