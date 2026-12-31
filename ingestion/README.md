@@ -6,8 +6,10 @@ This project uses [dlt](https://dlthub.com/) to define pipelines and
 ## Layout
 
 - `definitions.py` — Dagster loads components from `defs/`
-- `defs/` — Dagster components (dlt loads, dbt project, manual-trigger jobs)
-- `sources/` — dlt source implementations (`api`, `sql_schema`, `blob_storage`, …)
+- `defs/<app>/` — Dagster components per application (dlt loads, dbt project,
+  manual-trigger jobs); currently `horror_movies/`
+- `sources/<app>/` — dlt source implementations per application; currently
+  `horror_movies/api/` (`tmdb`, `omdb`, `violence_gore_summary`)
 - `dockerfiles/` — user-code and webserver images
 
 ## Pipelines
@@ -16,9 +18,9 @@ Pipelines are purpose-based (ADR 0002), not split by static/temporal cadence:
 
 | Source module | dlt source | dlt pipeline | Table(s) written | Write disposition |
 | --- | --- | --- | --- | --- |
-| `api/tmdb` | `tmdb_catalogue_source` | `tmdb_catalogue` | `movie_catalogue` | merge |
-| `api/omdb` | `box_office_source` | `box_office` | `box_office_snapshots` | append (pk `imdb_id` + `scraped_at`) |
-| `api/violence_gore_summary` | `violence_gore_summary_source` | `violence_gore_summary` | `violence_gore_summary` (+ `violence_gore_summary__citations` child) | append (rotating batches) |
+| `horror_movies/api/tmdb` | `tmdb_catalogue_source` | `tmdb_catalogue` | `movie_catalogue` | merge |
+| `horror_movies/api/omdb` | `box_office_source` | `box_office` | `box_office_snapshots` | append (pk `imdb_id` + `scraped_at`) |
+| `horror_movies/api/violence_gore_summary` | `violence_gore_summary_source` | `violence_gore_summary` | `violence_gore_summary` (+ `violence_gore_summary__citations` child) | append (rotating batches) |
 
 - `tmdb_catalogue` fetches the horror catalogue from the TMDB discover
   endpoint and merges static fields into `movie_catalogue` (the join spine).
@@ -115,7 +117,7 @@ orders the assets within `box_office_ingestion_job` and
 
 ## Dagster jobs
 
-Jobs in `defs/jobs.py` are manual-trigger only (no schedules): one job per
+Jobs in `defs/horror_movies/jobs.py` are manual-trigger only (no schedules): one job per
 pipeline (`tmdb_catalogue_ingestion_job`, `box_office_ingestion_job`,
 `violence_gore_summary_ingestion_job`) plus `dbt_job`. Each ingestion area
 also has a `*_refresh_job` that runs the same assets with
@@ -133,6 +135,10 @@ in `ingestion/components.py`.
 
 ## Adding a source
 
-Put extract logic in `ingestion/sources/<kind>/<name>/` and a Dagster
-`DltLoadCollectionComponent` under `ingestion/defs/<name>/`. Keep credentials
-in environment variables (see `.env.example`); never commit secrets.
+Put extract logic in `ingestion/sources/<app>/<kind>/<name>/` and a Dagster
+`DltLoadCollectionComponent` under `ingestion/defs/<app>/<name>/`, where
+`<app>` is the application subdirectory (currently `horror_movies`). Each app
+ingests into its own MotherDuck database, selected by the `_DESTINATIONS`
+dict in its `loads.py` (credentials env var `<APP>__MOTHERDUCK__CREDENTIALS`).
+Keep credentials in environment variables (see `.env.example`); never commit
+secrets.

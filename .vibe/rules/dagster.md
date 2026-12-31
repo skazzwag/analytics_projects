@@ -4,8 +4,8 @@ Project lives in `ingestion/`. Entry: `definitions.py` loads `ingestion/defs/`.
 
 | Path | Role |
 |------|------|
-| `ingestion/defs/dbt/` | `dagster_dbt.DbtProjectComponent` → `transformation/` |
-| `ingestion/defs/{github,hubspot,jira,sonarqube,partner_api}/` | Per-source dlt load components (`defs.yaml`, `loads.py`) |
+| `ingestion/defs/<app>/dbt/` | `dagster_dbt.DbtProjectComponent` → `transformation/` |
+| `ingestion/defs/<app>/{tmdb,omdb,violence_gore_summary}/` | Per-source dlt load components (`defs.yaml`, `loads.py`) |
 | `ingestion/defs/schedules.py` | Warehouse chain: SQL → dbt → partner API |
 | `ingestion/defs/microsoft_teams.py` | Alerting |
 | `ingestion/dockerfiles/` | User-code and webserver images |

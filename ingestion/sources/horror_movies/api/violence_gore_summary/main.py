@@ -46,7 +46,7 @@ from typing import Iterator, TypedDict
 import dlt
 import requests
 
-from ingestion.sources.api.omdb.main import (
+from ingestion.sources.horror_movies.api.omdb.main import (
     MovieCatalogueRecord,
     read_movie_catalogue,
 )

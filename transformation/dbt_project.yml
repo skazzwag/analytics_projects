@@ -22,28 +22,32 @@ models:
     +persist_docs:
       relation: true
       columns: true
-    1_staging:
-      +tags: ["stg"]
-      +schema: "{{ 'dbt_stg' if target.name == 'prod' else target.schema}}"
-      +materialized: table
-      +docs:
-        node_color: "#cd7f32"
-    2_intermediate:
-      +schema: "{{ 'dbt_int' if target.name == 'prod' else target.schema}}"
-      +materialized: table
-    3_domain:
-      +schema: "{{ 'dbt_dmn' if target.name == 'prod' else target.schema}}"
-      +materialized: table
-      +docs:
-        node_color: "#c0c0c0"
-    4_presentation:
-      +schema: "{{ 'dbt_prs' if target.name == 'prod' else target.schema}}"
-      +materialized: table
-      +docs:
-        node_color: "#efbf04"
-    utils:
-      +schema: "{{ 'dbt_stg' if target.name == 'prod' else target.schema}}"
-      +materialized: table
+    horror_movies:
+      # App subdirectory -> warehouse database (prod only; dev targets build
+      # into their own target database — see macros/generate_database_name.sql).
+      +database: horror_movies
+      1_staging:
+        +tags: ["stg"]
+        +schema: "{{ 'dbt_stg' if target.name == 'prod' else target.schema}}"
+        +materialized: table
+        +docs:
+          node_color: "#cd7f32"
+      2_intermediate:
+        +schema: "{{ 'dbt_int' if target.name == 'prod' else target.schema}}"
+        +materialized: table
+      3_domain:
+        +schema: "{{ 'dbt_dmn' if target.name == 'prod' else target.schema}}"
+        +materialized: table
+        +docs:
+          node_color: "#c0c0c0"
+      4_presentation:
+        +schema: "{{ 'dbt_prs' if target.name == 'prod' else target.schema}}"
+        +materialized: table
+        +docs:
+          node_color: "#efbf04"
+      utils:
+        +schema: "{{ 'dbt_stg' if target.name == 'prod' else target.schema}}"
+        +materialized: table
 
 seeds:
   +schema: "{{ 'dbt_seed' if target.name == 'prod' else target.schema}}"

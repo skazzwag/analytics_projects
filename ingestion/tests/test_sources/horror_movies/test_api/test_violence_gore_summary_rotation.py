@@ -24,9 +24,9 @@ import pytest
 import requests
 from dlt.extract.exceptions import ResourceExtractionError
 
-from ingestion.sources.api.omdb.main import MovieCatalogueRecord
-from ingestion.sources.api.violence_gore_summary import main as vgs_main
-from ingestion.sources.api.violence_gore_summary.main import (
+from ingestion.sources.horror_movies.api.omdb.main import MovieCatalogueRecord
+from ingestion.sources.horror_movies.api.violence_gore_summary import main as vgs_main
+from ingestion.sources.horror_movies.api.violence_gore_summary.main import (
     BATCH_SIZE,
     RotationState,
     SummaryResult,

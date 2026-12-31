@@ -5,36 +5,27 @@ Load this when adding a source, Dagster def, or dbt model so new files match the
 ```text
 ingestion/
   sources/
-    api/                      # REST — one folder per source
-      coiote/                 # config, client, resources, main
-      github/                 # main + queries/*.graphql
-      hubspot/
-      jira/
-      sonarqube/
-    sql_schema/               # MySQL — one module per schema
-      gis_service.py
-      relay.py
-    blob_storage/             # Azure blob → Glacier
-      mappings.py
-    database/motherduck/      # reverse ETL read from MotherDuck
-  defs/                       # Dagster components
-    dbt/
-    github/  hubspot/  jira/  sonarqube/
-    partner_api/              # reverse ETL write
-    schedules.py
-  runners.py  glossary.py  connections.py  definitions.py
+    <app>/                      # one subdir per application (currently horror_movies)
+      api/                      # REST — one folder per source
+        tmdb/  omdb/  violence_gore_summary/
+  defs/                         # Dagster components
+    <app>/                      # one subdir per application
+      dbt/                      # DbtProjectComponent -> transformation/
+      tmdb/  omdb/  violence_gore_summary/  # dlt load components (defs.yaml, loads.py)
+      jobs.py                   # manual-trigger asset jobs
+  definitions.py  components.py  env.py
   dockerfiles/  tests/
 
 transformation/models/
-  0_sources/                  # source YAML + freshness; no SQL
-  1_staging/                  # stg_{source}__{entity} — clean one source
-  2_intermediate/             # int_{logical_name} — business logic, multi-source joins
-  3_domain/                   # dmn_{entity} — clean business entities
-  4_presentation/             # prs_{logical_name} — analysis-ready reuse layer
-  5_activation/               # act_{logical_name} — reverse ETL from prs_
-  6_access/                   # mart copies (prod_edge, prod_operations)
-  marts/validation/
-  utils/
+  <app>/                        # one subdir per application; app dir = warehouse database
+    0_sources/                  # source YAML + freshness; no SQL
+    1_staging/                  # stg_{source}__{entity} — clean one source
+    2_intermediate/             # int_{logical_name} — business logic, multi-source joins
+    3_domain/                   # dmn_{entity} — clean business entities
+    4_presentation/             # prs_{logical_name} — analysis-ready reuse layer
+    5_activation/               # act_{logical_name} — reverse ETL from prs_
+    6_access/                   # mart copies
+    utils/
 
 partner_api/                  # OpenAPI spec (not pipeline code)
 infrastructure/motherduck/    # warehouse SQL — propose only
@@ -44,7 +35,7 @@ documentation/                # ADRs under documentation/adr/
 
 ## Conventions
 
-- New REST source: `ingestion/sources/api/<name>/` plus `ingestion/defs/<name>/` (`defs.yaml`, `loads.py`) if Dagster should run it. Mirror github/hubspot/jira/sonarqube.
+- New REST source: `ingestion/sources/<app>/api/<name>/` plus `ingestion/defs/<app>/<name>/` (`defs.yaml`, `loads.py`) if Dagster should run it, where `<app>` is the application subdirectory (currently `horror_movies`). Mirror the existing sources under `horror_movies/`.
 - New SQL schema: add a module under `ingestion/sources/sql_schema/` and wire it in `glossary.py` / runners. Do not invent a second SQL layout.
 - Reverse ETL stays in `sources/database/motherduck/` (read) and `defs/partner_api/` (write).
 - Do not create a top-level `pipelines/` directory.

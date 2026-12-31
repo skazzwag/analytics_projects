@@ -6,8 +6,8 @@ Stack: dlt ingestion, dbt Core, DuckDB/MotherDuck, Dagster, Partner API reverse 
 
 | Area | Paths | Workflow |
 |---|---|---|
-| Ingestion, ingestion DQ, Dagster, reverse ETL, CI (when present) | ingestion/, partner_api/, .github/ | Quick approved edits; complex/tracked work needs explicit scope |
-| dbt, transformation DQ, deterministic SQL/column lineage | transformation/ | Quick approved edits; complex/tracked work needs explicit scope |
+| Ingestion, ingestion DQ, Dagster, reverse ETL, CI (when present) | ingestion/ (per-app subdirs `defs/<app>/`, `sources/<app>/`), partner_api/, .github/ | Quick approved edits; complex/tracked work needs explicit scope |
+| dbt, transformation DQ, deterministic SQL/column lineage | transformation/ (models under `models/<app>/`) | Quick approved edits; complex/tracked work needs explicit scope |
 | Canonical Guide content/metadata | transformation/guides/ | Within approved scope; publication requires verified project CI |
 | Guide deploy scripts / workflow (when present) | transformation/guides/*.sh, .github/workflows/ | Only when explicitly tasked; security review triggered |
 | Personal exploratory marimo/Altair workspace | root analysis/ | Quick path; fully Git-ignored and never staged |
@@ -36,7 +36,7 @@ Python: NumPy docstrings and type hints, typed collections, functions over class
 
 SQL: 4 spaces; YAML: 2 spaces. No one-letter aliases, no `USING`, qualify join columns, last CTE `final`. No `SELECT *` except staging/mart copies. Model YAML owns column docs and `data_tests:`; `datadictionary.yml` is not canonical.
 
-Layers: `0_sources` YAML -> `1_staging` (`stg_{source}__{entity}`) -> `2_intermediate` (`int_`) -> `3_domain` (`dmn_`) -> `4_presentation` (`prs_`) -> `5_activation` (`act_`) -> `6_access`. Presentation is the reuse layer; activation does not repeat joins.
+Layers (each under `transformation/models/<app>/`, currently `horror_movies`): `0_sources` YAML -> `1_staging` (`stg_{source}__{entity}`) -> `2_intermediate` (`int_`) -> `3_domain` (`dmn_`) -> `4_presentation` (`prs_`) -> `5_activation` (`act_`) -> `6_access`. Presentation is the reuse layer; activation does not repeat joins.
 
 ## Workflow and context
 

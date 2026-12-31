@@ -77,33 +77,33 @@ repos:
     - id: check-model-name-contract
       description: checks if all models in /1_staging/ starts with `base_` or `stg_`
       args: [--pattern, "(base_|stg_).*"]
-      files: ^transformation/models/1_staging/
+      files: ^transformation/models/[^/]+/1_staging/
     - id: check-model-name-contract
       description: checks if all models in /2_intermediate/ start with `int_`
       args: [--pattern, "(int_).*"]
-      files: ^transformation/models/2_intermediate/
+      files: ^transformation/models/[^/]+/2_intermediate/
     - id: check-model-name-contract
       description: checks if all models in /3_domain/ start with `dmn_`
       args: [--pattern, "(dmn_).*"]
-      files: ^transformation/models/3_domain/
+      files: ^transformation/models/[^/]+/3_domain/
     - id: check-model-name-contract
       description: checks if all models in /4_presentation/ start with `prs_`
       args: [--pattern, "(prs_).*"]
-      files: ^transformation/models/4_presentation/
+      files: ^transformation/models/[^/]+/4_presentation/
     - id: check-model-name-contract
       description: checks if all models in /5_activation/ start with `act_`
       args: [--pattern, "(act_).*"]
-      files: ^transformation/models/5_activation/
+      files: ^transformation/models/[^/]+/5_activation/
     - id: check-model-name-contract
       description: checks if all models in /utils/ start with `utils_`
       args: [--pattern, "(utils_).*"]
-      files: ^transformation/models/utils/
+      files: ^transformation/models/[^/]+/utils/
 
     - id: check-model-has-all-columns
       name: Check model has all columns in the YAML file
       args: ["--manifest", "transformation/target/manifest.json", "--"]
       files: *transformation-dir
-      exclude: ^transformation/models/6_access/
+      exclude: ^transformation/models/[^/]+/6_access/
 
     - id: check-model-columns-have-desc
       name: Check columns have a description
