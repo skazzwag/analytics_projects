@@ -6,7 +6,7 @@ Always: `uv run`, `--non-interactive` on dlt CLI, cwd = repo root. Use dlt CLI a
 
 ## REST API
 
-Start with `dlt-find-source`. Then `dlt-create-rest-api-pipeline` → `dlt-debug-pipeline` → `dlt-validate-data`. Harden with `dlt-adjust-endpoint`, incremental loading, `dlt-new-endpoint`. Existing API sources: `ingestion/sources/api/` (coiote, github, hubspot, jira, sonarqube).
+Start with `dlt-find-source`. Then `dlt-create-rest-api-pipeline` → `dlt-debug-pipeline` → `dlt-validate-data`. Harden with `dlt-adjust-endpoint`, incremental loading, `dlt-new-endpoint`. Existing API sources: `ingestion/sources/<app>/api/` (currently `horror_movies/api/`: tmdb, omdb, violence_gore_summary).
 
 ## SQL database
 

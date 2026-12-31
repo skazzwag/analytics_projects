@@ -10,21 +10,28 @@ Data is ingested from [TMDB](https://www.themoviedb.org/) and [OMDb](https://www
 hm_analytics/
 ├── ingestion/                     # dlt pipelines orchestrated by Dagster
 │   ├── definitions.py             # Dagster definitions entrypoint
-│   ├── defs/                      # Dagster components (dlt loads, dbt, jobs)
-│   ├── sources/                   # dlt source implementations
-│   │   └── api/
-│   │       ├── tmdb/              # TMDB catalogue source
-│   │       ├── omdb/              # OMDb box-office snapshot source
-│   │       └── violence_gore_summary/ # Mistral web-search summary source
+│   ├── defs/                      # Dagster components, one subdir per app
+│   │   └── horror_movies/         # app: dlt loads, dbt component, jobs
+│   │       ├── tmdb/  omdb/  violence_gore_summary/
+│   │       ├── dbt/               # DbtProjectComponent → transformation/
+│   │       └── jobs.py            # manual-trigger asset jobs
+│   ├── sources/                   # dlt source implementations, one subdir per app
+│   │   └── horror_movies/
+│   │       └── api/
+│   │           ├── tmdb/          # TMDB catalogue source
+│   │           ├── omdb/          # OMDb box-office snapshot source
+│   │           └── violence_gore_summary/ # Mistral web-search summary source
 │   ├── dockerfiles/               # user-code and webserver images
-│   └── definitions.py             # Dagster definitions entrypoint
+│   └── tests/
 ├── transformation/                # dbt Core transformations (DuckDB / MotherDuck)
-│   ├── models/0_sources/          # source declarations
-│   ├── models/1_staging/          # stg_ — clean and standardize
-│   ├── models/2_intermediate/     # int_ — business logic and joins
-│   ├── models/3_domain/           # dmn_ — core business entities
-│   ├── models/4_presentation/     # prs_ — analysis-ready tables
-│   ├── models/5_activation/       # act_ — reverse ETL / activation
+│   ├── models/                    # one subdir per app; app dir = warehouse database
+│   │   └── horror_movies/
+│   │       ├── 0_sources/         # source declarations
+│   │       ├── 1_staging/         # stg_ — clean and standardize
+│   │       ├── 2_intermediate/    # int_ — business logic and joins
+│   │       ├── 3_domain/          # dmn_ — core business entities
+│   │       ├── 4_presentation/    # prs_ — analysis-ready tables
+│   │       └── utils/
 │   ├── macros/                    # project macros
 │   └── guides/                    # warehouse Guides
 ├── infrastructure/motherduck/     # SQL for warehouse databases, shares, grants
@@ -32,6 +39,19 @@ hm_analytics/
 ├── tools/                         # repo tooling (dbt metadata checks)
 └── visualisation/                 # reserved for dashboards
 ```
+
+### Applications
+
+Each application (currently only `horror_movies`) has its own subdirectory in
+`ingestion/defs/`, `ingestion/sources/` and `transformation/models/`. The app
+subdirectory name is also the warehouse database name: dlt loads under
+`ingestion/defs/<app>/` ingest into the `md:///<app>` MotherDuck database
+(credentials via the `<APP>__MOTHERDUCK__CREDENTIALS` env var, selected in each
+`loads.py`), and dbt models under `transformation/models/<app>/` build into the
+same database in prod via the `+database` config in `dbt_project.yml` (dev
+targets keep building into their own target database). To add a new
+application, copy the `horror_movies` subdirectories and adjust the names,
+credentials env var and database.
 
 ## Quickstart
 
@@ -50,7 +70,7 @@ Copy `.env.example` to `.env` and fill in the values:
 SOURCES__TMDB__API_KEY=...
 SOURCES__OMDB__API_KEY=...
 SOURCES__MISTRAL__API_KEY=...
-DESTINATION__MOTHERDUCK__CREDENTIALS="md:///horror_movies?motherduck_token=..."
+HORROR_MOVIES__MOTHERDUCK__CREDENTIALS="md:///horror_movies?motherduck_token=..."
 
 # For dbt pipelines
 MOTHERDUCK_PROD_TOKEN=...
@@ -85,7 +105,9 @@ make teardown  # stop Docker Compose
 | `4_presentation` | `prs_` | Analysis-ready tables |
 | `5_activation` | `act_` | Reverse ETL / activation |
 
-dbt lives under `transformation/`. Default target is `dev-local` (a local DuckDB file).
+dbt lives under `transformation/`, with models grouped per application under
+`transformation/models/<app>/` (currently `horror_movies`). Default target is
+`dev-local` (a local DuckDB file).
 
 ```shell
 uv run dbt seed --project-dir transformation --profiles-dir transformation --target dev-local
@@ -193,7 +215,7 @@ API: `https://api.mistral.ai/v1` · Conversations API with the `web_search` tool
 
 #### `dlt_raw.violence_gore_summary`
 
-One row per successfully summarised movie in each rotating batch (at most 100 attempted records per run). Concise violence/gore summary generated via web search; completed rotation appends nothing until reset.
+One row per successfully summarised movie in each rotating batch (at most 100 attempted records per run). Detailed violence/gore content note generated via web search (what appears, how graphic/severe, how frequently); completed rotation appends nothing until reset.
 
 | Column | Type | Description |
 |---|---|---|
@@ -201,7 +223,7 @@ One row per successfully summarised movie in each rotating batch (at most 100 at
 | `release_date` | string | Theatrical release date |
 | `tmdb_id` | integer | TMDB movie ID (foreign key to `movie_catalogue`) |
 | `model` | string | Mistral model used |
-| `summary` | string | Concise violence/gore summary ending in severity and frequency labels |
+| `summary` | string | Detailed, label-free violence/gore content note (prose); severity/frequency labels are assigned downstream in dbt, not parsed from this text |
 | `citations` | list | Web-search citations (also exploded into the child table) |
 | `scraped_at` | timestamp | UTC timestamp of the pipeline run |
 
@@ -246,7 +268,7 @@ Manual runs write to [MotherDuck](https://motherduck.com/) instead of a local Du
 
 ```
 PIPELINE_DESTINATION=motherduck
-DESTINATION__MOTHERDUCK__CREDENTIALS=md:///horror_movies?motherduck_token=YOUR_TOKEN
+HORROR_MOVIES__MOTHERDUCK__CREDENTIALS=md:///horror_movies?motherduck_token=YOUR_TOKEN
 ```
 
 ---

@@ -6,8 +6,10 @@ This project uses [dlt](https://dlthub.com/) to define pipelines and
 ## Layout
 
 - `definitions.py` — Dagster loads components from `defs/`
-- `defs/` — Dagster components (dlt loads, dbt project, manual-trigger jobs)
-- `sources/` — dlt source implementations (`api`, `sql_schema`, `blob_storage`, …)
+- `defs/<app>/` — Dagster components per application (dlt loads, dbt project,
+  manual-trigger jobs); currently `horror_movies/`
+- `sources/<app>/` — dlt source implementations per application; currently
+  `horror_movies/api/` (`tmdb`, `omdb`, `violence_gore_summary`)
 - `dockerfiles/` — user-code and webserver images
 
 ## Pipelines
@@ -16,9 +18,9 @@ Pipelines are purpose-based (ADR 0002), not split by static/temporal cadence:
 
 | Source module | dlt source | dlt pipeline | Table(s) written | Write disposition |
 | --- | --- | --- | --- | --- |
-| `api/tmdb` | `tmdb_catalogue_source` | `tmdb_catalogue` | `movie_catalogue` | merge |
-| `api/omdb` | `box_office_source` | `box_office` | `box_office_snapshots` | append (pk `imdb_id` + `scraped_at`) |
-| `api/violence_gore_summary` | `violence_gore_summary_source` | `violence_gore_summary` | `violence_gore_summary` (+ `violence_gore_summary__citations` child) | append (rotating batches) |
+| `horror_movies/api/tmdb` | `tmdb_catalogue_source` | `tmdb_catalogue` | `movie_catalogue` | merge |
+| `horror_movies/api/omdb` | `box_office_source` | `box_office` | `box_office_snapshots` | append (pk `imdb_id` + `scraped_at`) |
+| `horror_movies/api/violence_gore_summary` | `violence_gore_summary_source` | `violence_gore_summary` | `violence_gore_summary` (+ `violence_gore_summary__citations` child) | append (rotating batches) |
 
 - `tmdb_catalogue` fetches the horror catalogue from the TMDB discover
   endpoint and merges static fields into `movie_catalogue` (the join spine).
@@ -26,15 +28,24 @@ Pipelines are purpose-based (ADR 0002), not split by static/temporal cadence:
   Rotten Tomatoes, Metacritic and box-office values stamped with `scraped_at`.
   There is no completion or cursor logic; "latest snapshot per film" is
   derived downstream in dbt.
-- `violence_gore_summary` starts one Mistral Conversations API conversation
-  (`web_search` tool) per attempted catalogue movie and appends a concise
-  violence/gore summary with `tool_reference` citations stored in the
-  `__citations` child table.
+- `violence_gore_summary` sends one Mistral Chat Completions API request
+  (`/v1/chat/completions`, no web search) per attempted catalogue movie and
+  appends a detailed violence/gore content note based on the model's
+  training knowledge. The `citations` field is always empty.
 
 ### `violence_gore_summary` batch rotation
 
-Cost control: each run attempts **at most 100** catalogue records (one
+Cost control: each run attempts **at most 25** catalogue records (one
 billed Mistral request per attempt), not the full catalogue.
+
+Rate limiting: requests are spaced 1.0s apart with a 60s per-attempt
+timeout. Rate-limited (429) and server error (5xx) responses are retried
+up to 3 times with exponential backoff (2s initial, doubling each attempt,
+capped at 30s). Non-retryable 4xx errors (400, 401, 403, 404, etc.) raise
+immediately without retry. Per-film timing is logged at INFO level
+(`[N/M] OK <title> in Xs` / `[N/M] FAILED <title> after Xs`), with a
+batch summary at the end. No web search is performed — the model relies
+on its training data, so responses are fast and cheap.
 
 - Catalogue order is deterministic (`movie_catalogue` read `ORDER BY id`).
 - Rotation progress (`last_attempted_id`, `complete`) is kept in dlt
@@ -43,7 +54,7 @@ billed Mistral request per attempt), not the full catalogue.
   extract state before normalize/load; recovery from later step failures and
   pending packages remains runtime-unverified.
 - The first run starts at the lowest id; consecutive runs process the next
-  batches; the final batch may contain fewer than 100 records.
+  batches; the final batch may contain fewer than 25 records.
 - Caught `requests.RequestException` failures are logged and still count as
   attempts, so persistent API failures cannot stall the rotation (failed
   movies simply yield no row in that batch).
@@ -70,7 +81,7 @@ Catalogue-change interactions:
 `write_disposition="replace"` shorthand, which **resets the resource state**
 at extract time. Every refresh run therefore restarts the rotation at the
 lowest id and replaces the table with that single first batch — consecutive
-refresh runs re-analyze the same ≤100 movies rather than advancing. Full
+refresh runs re-analyze the same ≤25 movies rather than advancing. Full
 re-analysis via `replace` is not achievable by repeating the refresh job.
 
 #### Operator reset (rotation runbook)
@@ -97,7 +108,7 @@ run it as a side effect of testing.
    `violence_gore_summary` resource state, including `rotation`, without
    dropping the loaded tables.
 3. The next run restarts from the lowest catalogue id and re-bills the
-   catalogue over subsequent runs (≤100 requests per run).
+   catalogue over subsequent runs (≤25 requests per run).
 
 `movie_catalogue` is owned solely by the `tmdb_catalogue` load (ADR 0002).
 Both `box_office` and `violence_gore_summary` read `movie_catalogue` from the
@@ -115,7 +126,7 @@ orders the assets within `box_office_ingestion_job` and
 
 ## Dagster jobs
 
-Jobs in `defs/jobs.py` are manual-trigger only (no schedules): one job per
+Jobs in `defs/horror_movies/jobs.py` are manual-trigger only (no schedules): one job per
 pipeline (`tmdb_catalogue_ingestion_job`, `box_office_ingestion_job`,
 `violence_gore_summary_ingestion_job`) plus `dbt_job`. Each ingestion area
 also has a `*_refresh_job` that runs the same assets with
@@ -133,6 +144,10 @@ in `ingestion/components.py`.
 
 ## Adding a source
 
-Put extract logic in `ingestion/sources/<kind>/<name>/` and a Dagster
-`DltLoadCollectionComponent` under `ingestion/defs/<name>/`. Keep credentials
-in environment variables (see `.env.example`); never commit secrets.
+Put extract logic in `ingestion/sources/<app>/<kind>/<name>/` and a Dagster
+`DltLoadCollectionComponent` under `ingestion/defs/<app>/<name>/`, where
+`<app>` is the application subdirectory (currently `horror_movies`). Each app
+ingests into its own MotherDuck database, selected by the `_DESTINATIONS`
+dict in its `loads.py` (credentials env var `<APP>__MOTHERDUCK__CREDENTIALS`).
+Keep credentials in environment variables (see `.env.example`); never commit
+secrets.

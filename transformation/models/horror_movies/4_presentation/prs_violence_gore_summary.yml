@@ -29,7 +29,7 @@ models:
       - name: summary
         data_type: varchar
         description: >
-          "Concise violence/gore summary text from the latest pipeline run
+          "Detailed violence/gore content note from the latest pipeline run
           (classification is exposed via the dedicated severity/frequency
           columns, not parsed from this text)"
       - name: summary_model

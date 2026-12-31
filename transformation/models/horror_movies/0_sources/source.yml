@@ -113,7 +113,7 @@ sources:
 
       - name: violence_gore_summary
         description: >
-          One row per analysed movie per run. Concise, label-free
+          One row per analysed movie per run. Detailed, label-free
           violence/gore summary produced by the Mistral web-search pipeline;
           append-only. Historical rows may have severity/frequency labels
           embedded in the text (legacy prompt); the current prompt strips
@@ -137,7 +137,7 @@ sources:
           - name: summary
             data_type: varchar
             description: >
-              Concise, label-free violence/gore summary text. Historical rows
+              Detailed, label-free violence/gore summary text. Historical rows
               may end with one severity label (Mild, Moderate, High, Extreme)
               and one frequency label (Isolated, Occasional, Frequent,
               Pervasive) from the legacy prompt; the current prompt strips

@@ -71,7 +71,7 @@ def _patch_tmdb_fetch() -> mock._patch:
     """
 
     return mock.patch(
-        "ingestion.sources.api.tmdb.main.paginate_discover",
+        "ingestion.sources.horror_movies.api.tmdb.main.paginate_discover",
         return_value=[],
     )
 
@@ -152,7 +152,7 @@ def test_dlt_raw_asset_keys_are_unique_and_complete() -> None:
 def test_box_office_snapshots_resource_is_append_with_snapshot_key() -> None:
     """The box_office_snapshots dlt resource appends with the snapshot key."""
 
-    loads = importlib.import_module("ingestion.defs.omdb.loads")
+    loads = importlib.import_module("ingestion.defs.horror_movies.omdb.loads")
     resource = loads.box_office_load_source.resources["box_office_snapshots"]
 
     assert resource.write_disposition == "append"

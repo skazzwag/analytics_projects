@@ -25,7 +25,7 @@ def _import_loads(module_name: str) -> object:
     """Import a load module, patching the TMDB discover fetch as a safety net."""
 
     with mock.patch(
-        "ingestion.sources.api.tmdb.main.paginate_discover",
+        "ingestion.sources.horror_movies.api.tmdb.main.paginate_discover",
         return_value=[],
     ):
         return importlib.import_module(module_name)
@@ -34,7 +34,7 @@ def _import_loads(module_name: str) -> object:
 def test_tmdb_loads_expose_source_and_pipeline() -> None:
     """The TMDB component should expose its catalogue load."""
 
-    module = _import_loads("ingestion.defs.tmdb.loads")
+    module = _import_loads("ingestion.defs.horror_movies.tmdb.loads")
     assert module.tmdb_catalogue_load_source is not None
     assert module.tmdb_catalogue_pipeline is not None
 
@@ -42,7 +42,7 @@ def test_tmdb_loads_expose_source_and_pipeline() -> None:
 def test_omdb_loads_expose_source_and_pipeline() -> None:
     """The OMDb component should expose its box office load."""
 
-    module = importlib.import_module("ingestion.defs.omdb.loads")
+    module = importlib.import_module("ingestion.defs.horror_movies.omdb.loads")
     assert module.box_office_load_source is not None
     assert module.box_office_pipeline is not None
 
@@ -50,7 +50,7 @@ def test_omdb_loads_expose_source_and_pipeline() -> None:
 def test_violence_gore_summary_load_exposes_source_and_pipeline() -> None:
     """The violence/gore summary component should expose its load."""
 
-    module = importlib.import_module("ingestion.defs.violence_gore_summary.loads")
+    module = importlib.import_module("ingestion.defs.horror_movies.violence_gore_summary.loads")
     assert module.violence_gore_summary_load_source is not None
     assert module.violence_gore_summary_pipeline is not None
 
@@ -59,10 +59,10 @@ def test_all_pipelines_target_dlt_raw_dataset() -> None:
     """All three dlt pipelines must target the ``dlt_raw`` dataset."""
 
     pipelines = [
-        _import_loads("ingestion.defs.tmdb.loads").tmdb_catalogue_pipeline,
-        importlib.import_module("ingestion.defs.omdb.loads").box_office_pipeline,
+        _import_loads("ingestion.defs.horror_movies.tmdb.loads").tmdb_catalogue_pipeline,
+        importlib.import_module("ingestion.defs.horror_movies.omdb.loads").box_office_pipeline,
         importlib.import_module(
-            "ingestion.defs.violence_gore_summary.loads"
+            "ingestion.defs.horror_movies.violence_gore_summary.loads"
         ).violence_gore_summary_pipeline,
     ]
 
